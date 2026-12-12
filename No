@@ -1,0 +1,494 @@
+--==================================================
+-- FIXED SPAWNER BY DRIPCAPYBARA
+--==================================================
+
+local library = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/ala22221/Backups-of-some-stuff/refs/heads/main/Fixed%20Spawner%20by%20DripCapybara.lua"
+))()
+
+assert(library, "Failed to load Fixed Spawner!")
+
+--==================================================
+-- SERVICES
+--==================================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local RemotesFolder = ReplicatedStorage:WaitForChild("RemotesFolder")
+local DeathHint = RemotesFolder:WaitForChild("DeathHint")
+local GameStats = ReplicatedStorage:WaitForChild("GameStats")
+
+--==================================================
+-- SOUND
+--==================================================
+
+local instance3 = Instance.new("Sound")
+instance3.Name = "A60ScareSound"
+instance3.SoundId = "rbxassetid://97122574985171"
+instance3.Volume = 6
+
+--==================================================
+-- DEATH MESSAGE
+--==================================================
+
+local function DEATHMESSAGE(hints, entityName)
+    local playerStats = GameStats:FindFirstChild("Player_" .. Player.Name)
+    local total = playerStats and playerStats:FindFirstChild("Total")
+    local deathCause = total and total:FindFirstChild("DeathCause")
+
+    if deathCause then
+        deathCause.Value = entityName or "A-60"
+    end
+
+    if typeof(firesignal) == "function" then
+        firesignal(DeathHint.OnClientEvent, hints, "Blue")
+    else
+        warn("A-60: firesignal unavailable")
+    end
+end
+
+--==================================================
+-- CAMERA SHAKE
+--==================================================
+
+local function ShakeCamera(magnitude, roughness, fadeIn, fadeOut)
+    local success, result = pcall(function()
+        local CameraShaker = require(ReplicatedStorage:WaitForChild("CameraShaker"))
+        local Camera = workspace.CurrentCamera
+
+        local Shaker = CameraShaker.new(
+            Enum.RenderPriority.Camera.Value,
+            function(cf)
+                Camera.CFrame = Camera.CFrame * cf
+            end
+        )
+
+        Shaker:Start()
+        Shaker:ShakeOnce(magnitude, roughness, fadeIn, fadeOut)
+
+        return Shaker
+    end)
+
+    if not success then
+        warn("A-60 CameraShake:", result)
+    end
+
+    return result
+end
+
+--==================================================
+-- CREATE ENTITY
+--==================================================
+
+local A60 = library.createEntity({
+    CustomName = "A-60",
+    Model = "12263106166",
+
+    Speed = 350,
+    DelayTime = 3,
+    HeightOffset = 0.5,
+
+    CanKill = false,
+
+    FlickerLights = {
+        false,
+        4
+    },
+
+    Cycles = {
+        Min = 4,
+        Max = 4,
+        WaitTime = 0.05
+    },
+
+    CamShake = {
+        true,
+        {30, 30, 0.1, 1},
+        50
+    },
+
+    Jumpscare = {
+        false,
+        {
+            Image1 = "rbxassetid://11394048190",
+            Image2 = "rbxassetid://11395251069",
+
+            Shake = true,
+
+            Sound1 = {
+                10483790459,
+                {Volume = 0.5}
+            },
+
+            Sound2 = {
+                10483837590,
+                {Volume = 0.5}
+            },
+
+            Flashing = {
+                true,
+                Color3.fromRGB(255, 0, 0)
+            },
+
+            Tease = {
+                Min = 1,
+                Max = 3,
+                true
+            }
+        }
+    },
+
+    CustomDialog = {
+        "You died to an entity designated as A-60.",
+        "It can appear at any moment. A loud scream will announce its presence.",
+        "When you hear it spawn, get out of its reach as soon as possible.",
+        "It knows exactly where you are, so hiding will not work."
+    }
+})
+
+assert(A60, "Failed to create A-60!")
+
+--==================================================
+-- VARIABLES
+--==================================================
+
+local Running = false
+local ScareTriggered = false
+
+local A60Model
+local RushNew
+
+local JumpscareGui
+local EndImage
+local FullImage
+
+--==================================================
+-- JUMPSCARE GUI
+--==================================================
+
+local function CreateJumpscareGui()
+    local Gui = Instance.new("ScreenGui")
+    Gui.Name = "A60Jumpscare"
+    Gui.IgnoreGuiInset = true
+    Gui.ResetOnSpawn = false
+    Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local End = Instance.new("ImageLabel")
+    End.Name = "JumpscareEnd"
+    End.Parent = Gui
+    End.BackgroundTransparency = 1
+    End.Position = UDim2.new(0.468, 0, 0.455, 0)
+    End.Size = UDim2.new(0.064, 0, 0.088, 0)
+    End.Image = ""
+    End.ImageColor3 = Color3.fromRGB(255, 0, 4)
+    End.ZIndex = 2
+
+    local Full = Instance.new("ImageLabel")
+    Full.Name = "Full"
+    Full.Parent = Gui
+    Full.BackgroundTransparency = 1
+    Full.Position = UDim2.new(-0.061, 0, -0.224, 0)
+    Full.Size = UDim2.new(1.122, 0, 1.447, 0)
+    Full.Image = "rbxassetid://11151804223"
+    Full.ImageTransparency = 1
+    Full.ZIndex = 1
+
+    Gui.Parent = PlayerGui
+
+    return Gui, End, Full
+end
+
+--==================================================
+-- A-60 JUMPSCARE
+--==================================================
+
+local function PlayA60Scare()
+    if ScareTriggered then return end
+    ScareTriggered = true
+
+    local Character = Player.Character
+    if not Character then return end
+
+    local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+    if not Humanoid then return end
+
+    local Camera = workspace.CurrentCamera
+
+    local ScareClone = RushNew:Clone()
+    ScareClone.Name = "A-60_SCARE"
+    ScareClone.Parent = Camera
+
+    for _, object in ipairs(ScareClone:GetDescendants()) do
+        if object:IsA("Sound") then
+            object:Destroy()
+        end
+    end
+
+    -- Face animation
+    task.spawn(function()
+        while ScareClone.Parent do
+            local ImageFolder = ScareClone:FindFirstChild("IMAGEIDS")
+            local Main = ScareClone:FindFirstChild("Main")
+            local Face = Main and Main:FindFirstChild("Face")
+
+            if not ImageFolder or not Face then
+                break
+            end
+
+            local Images = ImageFolder:GetChildren()
+
+            if #Images > 0 then
+                local Selected = Images[math.random(1, #Images)]
+
+                if Selected:IsA("ImageLabel") then
+                    Face.Texture = Selected.Image
+                end
+            end
+
+            task.wait(math.random(1, 20) / 1000)
+        end
+    end)
+
+    -- Scare sound
+    local ScareSound = instance3:Clone()
+    ScareSound.Parent = workspace
+    ScareSound:Play()
+    Debris:AddItem(ScareSound, 15)
+
+    ShakeCamera(25, 25, 0, 4)
+
+    -- Red screen
+    local ColorEffect = Instance.new("ColorCorrectionEffect")
+    ColorEffect.Name = "A60ScareEffect"
+    ColorEffect.Parent = Lighting
+
+    TweenService:Create(ColorEffect, TweenInfo.new(0.5), {
+        Brightness = 0.2,
+        Contrast = 0.2,
+        Saturation = -0.2,
+        TintColor = Color3.fromRGB(255, 0, 4)
+    }):Play()
+
+    -- Face position
+    if ScareClone:IsA("BasePart") then
+        ScareClone.CFrame = Camera.CFrame * CFrame.new(0, -1.2, -5)
+
+        task.wait(0.5)
+
+        TweenService:Create(ScareClone, TweenInfo.new(1), {
+            CFrame = Camera.CFrame * CFrame.new(0, -1.2, 45)
+        }):Play()
+
+    elseif ScareClone:IsA("Model") then
+        ScareClone:PivotTo(Camera.CFrame * CFrame.new(0, -1.2, -5))
+        task.wait(0.5)
+        ScareClone:PivotTo(Camera.CFrame * CFrame.new(0, -1.2, 45))
+    end
+
+    local Main = ScareClone:FindFirstChild("Main")
+    local Face = Main and Main:FindFirstChild("Face")
+
+    if Face and EndImage then
+        EndImage.Image = Face.Texture
+    end
+
+    if EndImage and FullImage then
+        TweenService:Create(EndImage, TweenInfo.new(0.5), {
+            Size = FullImage.Size,
+            Position = FullImage.Position,
+            Rotation = math.random(-20, 20),
+            ImageTransparency = 0
+        }):Play()
+    end
+
+    TweenService:Create(ColorEffect, TweenInfo.new(10), {
+        Brightness = 0,
+        Contrast = 0,
+        Saturation = 0,
+        TintColor = Color3.fromRGB(255, 255, 255)
+    }):Play()
+
+    -- Damage and death hints
+    Humanoid:TakeDamage(100)
+
+    DEATHMESSAGE({
+        "You died to an entity designated as A-60.",
+        "It can appear at any moment. A loud scream will announce its presence.",
+        "When you hear it spawn, get out of its reach as soon as possible.",
+        "It knows exactly where you are, so hiding in different places will not work."
+    }, "A-60")
+
+    task.wait(0.5)
+
+    if EndImage then
+        TweenService:Create(EndImage, TweenInfo.new(0.5), {
+            ImageTransparency = 1
+        }):Play()
+    end
+
+    Debris:AddItem(ScareClone, 2)
+    Debris:AddItem(ColorEffect, 12)
+end
+
+--==================================================
+-- PLAYER DETECTION
+--==================================================
+
+local function CheckPlayer()
+    if ScareTriggered or not RushNew then return end
+
+    local Character = Player.Character
+    if not Character then return end
+
+    if Character:GetAttribute("Hiding") then return end
+    if workspace:FindFirstChild("SeekMovingNewClone") then return end
+
+    local Root = Character:FindFirstChild("HumanoidRootPart")
+    if not Root then return end
+    if not RushNew:IsA("BasePart") then return end
+
+    local Direction = Root.Position - RushNew.Position
+    if Direction.Magnitude > 50 then return end
+
+    local Params = RaycastParams.new()
+    Params.FilterType = Enum.RaycastFilterType.Exclude
+    Params.FilterDescendantsInstances = {A60Model}
+
+    local Result = workspace:Raycast(
+        RushNew.Position,
+        Direction,
+        Params
+    )
+
+    if Result and Result.Instance:IsDescendantOf(Character) then
+        for _, object in ipairs(RushNew:GetDescendants()) do
+            if object:IsA("Sound") then
+                object:Destroy()
+            end
+        end
+
+        PlayA60Scare()
+    end
+end
+
+--==================================================
+-- ENTITY SPAWNED
+--==================================================
+
+A60.Debug.OnEntitySpawned = function()
+    Running = true
+    ScareTriggered = false
+
+    A60Model = workspace:WaitForChild("A-60", 10)
+    if not A60Model then
+        warn("A-60 model was not found!")
+        return
+    end
+
+    RushNew = A60Model:WaitForChild("RushNew", 10)
+    if not RushNew then
+        warn("A-60 RushNew was not found!")
+        return
+    end
+
+    JumpscareGui, EndImage, FullImage = CreateJumpscareGui()
+
+    local Static = RushNew:FindFirstChild("Static")
+
+    if Static and Static:IsA("Sound") then
+        Static.PlaybackSpeed = 1.6
+        Static:Play()
+    end
+
+    -- Animate A-60 face
+    task.spawn(function()
+        while Running and RushNew and RushNew.Parent do
+            local ImageFolder = RushNew:FindFirstChild("IMAGEIDS")
+            local Main = RushNew:FindFirstChild("Main")
+            local Face = Main and Main:FindFirstChild("Face")
+
+            if ImageFolder and Face then
+                local Images = ImageFolder:GetChildren()
+
+                if #Images > 0 then
+                    local Selected = Images[math.random(1, #Images)]
+
+                    if Selected:IsA("ImageLabel") then
+                        Face.Texture = Selected.Image
+                    end
+                end
+            end
+
+            task.wait(math.random(1, 70) / 1000)
+        end
+    end)
+
+    -- Detect player
+    task.spawn(function()
+        while Running do
+            CheckPlayer()
+            task.wait(0.1)
+        end
+    end)
+end
+
+--==================================================
+-- ENTITY DESPAWNED
+--==================================================
+
+A60.Debug.OnEntityDespawned = function()
+    Running = false
+
+    local Sound = Instance.new("Sound")
+    Sound.SoundId = "rbxassetid://7757472223"
+    Sound.Volume = 10
+    Sound.PlaybackSpeed = 0.1
+    Sound.Parent = workspace
+    Sound:Play()
+
+    Debris:AddItem(Sound, 25)
+
+    local ColorEffect = Instance.new("ColorCorrectionEffect")
+    ColorEffect.Name = "A60Despawn"
+    ColorEffect.TintColor = Color3.fromRGB(255, 0, 4)
+    ColorEffect.Saturation = -0.7
+    ColorEffect.Contrast = 0.2
+    ColorEffect.Parent = Lighting
+
+    TweenService:Create(ColorEffect, TweenInfo.new(15), {
+        TintColor = Color3.fromRGB(255, 255, 255),
+        Saturation = 0,
+        Contrast = 0
+    }):Play()
+
+    ShakeCamera(5, 45, 0.1, 20)
+
+    Debris:AddItem(ColorEffect, 40)
+
+    if JumpscareGui then
+        JumpscareGui:Destroy()
+    end
+
+    JumpscareGui = nil
+    EndImage = nil
+    FullImage = nil
+
+    A60Model = nil
+    RushNew = nil
+end
+
+--==================================================
+-- RUN A-60
+--==================================================
+
+library.runEntity(A60)
+
+print("A-60 loaded successfully!")
